@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Minha Estante</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef2f1;--card:#fff;--ink:#14302e;--line:#cbd8d6}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#161c1c;--ink:#eee;--line:#333f3e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:900px;margin:auto;padding:20px 16px 60px}
+h1{font-family:Georgia,serif;font-size:2.2rem;margin:0 0 14px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-width:0;max-width:100%}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+form input{flex:1 1 200px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:20px 14px;align-items:end}
+.g>div{min-width:0;overflow-wrap:anywhere;font-size:.85rem}
+.c{display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:4px;overflow:hidden;box-shadow:0 8px 18px #0006;margin-bottom:6px}
+.c img{width:100%;height:100%;object-fit:cover;display:block}
+#sh{position:fixed;left:0;right:0;bottom:0;max-height:70%;overflow:auto;background:var(--card);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0008;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+#sh button{margin:6px 6px 0 0}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Minha Estante</h1>
+<p id="msg" role="status"></p>
+<form id="cfg" hidden>
+<input id="url" placeholder="Project URL do Supabase" required>
+<input id="key" placeholder="Publishable key do Supabase" required>
+<input id="tmdb" placeholder="Chave do TMDB (séries e filmes)">
+<button>Salvar configuração</button></form>
+<form id="login" hidden><input id="email" type="email" placeholder="E-mail" required><input id="pw" type="password" placeholder="Senha" required><button>Entrar</button></form>
+<div id="app" hidden>
+<form id="busca"><select id="tipo" aria-label="Tipo"><option value="livro">Livro</option><option value="serie">Série</option><option value="filme">Filme</option></select><input id="q" placeholder="Digite o título" required><button>Buscar</button></form>
+<div id="res" class="g"></div>
+<nav id="nav"></nav>
+<div id="lista" class="g"></div>
+<nav><button id="bk">Baixar cópia de segurança</button><button id="rec">Configurar</button><button id="sair">Sair</button></nav>
+</div>
+<div id="sh" hidden></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let cfg={url:'https://sqspiuwwnvzndscdnhft.supabase.co',key:'sb_publishable_swHgD238h5T0XWj_aW9QGw_LqKV3yn8'};try{Object.assign(cfg,JSON.parse(localStorage.getItem('cfg')))}catch(e){}
+let sb,itens=[],filtro='livro',aberto=null;
+const say=t=>$('msg').textContent=t;
+function el(tag,txt){const e=document.createElement(tag);e.textContent=txt||'';return e}
+function btn(txt,fn){const b=el('button',txt);b.type='button';b.onclick=fn;return b}
+function capa(x,fn){const b=btn('',fn);b.className='c';b.setAttribute('aria-label',x.t);
+  if(/^https:/.test(x.c||'')){const i=el('img');i.src=x.c;i.alt='';b.append(i)}else b.textContent=x.t;return b}
+const aba=x=>x.q?(x.k==='livro'?'ql':'qa'):x.k;
+async function carregar(){
+  const {data,error}=await sb.from('itens').select('dados').limit(1000);
+  if(error)return say('Erro ao carregar: '+error.message);
+  itens=data.map(r=>r.dados);render()}
+async function salvar(x){
+  const {error}=await sb.from('itens').upsert({id:x.id,dados:x});
+  if(error)return say('Não salvou: '+error.message);
+  say('Salvo.');await carregar()}
+async function excluir(x){
+  const {error}=await sb.from('itens').delete().eq('id',x.id);
+  if(error)return say('Não excluiu: '+error.message);
+  aberto=null;await carregar()}
+function render(){
+  $('nav').replaceChildren(...[['livro','Livros'],['serie','Séries'],['filme','Filmes'],['ql','Livros que quero ler'],['qa','Séries/filmes que quero assistir']].map(([v,r])=>{const b=btn(r,()=>{filtro=v;aberto=null;render()});b.setAttribute('aria-pressed',v===filtro);return b}));
+  const vis=itens.filter(x=>aba(x)===filtro).sort((a,b)=>b.d-a.d);
+  $('lista').replaceChildren(...vis.map(x=>{const d=el('div');d.append(capa(x,()=>{aberto=x.id;render()}),el('div',(x.q?'Na lista':x.n?'★'.repeat(x.n):'Sem nota')+(x.f?' ♥':'')));return d}));
+  if(!vis.length)$('lista').append(el('div','Nada aqui ainda.'));
+  const s=$('sh'),x=itens.find(i=>i.id===aberto);s.hidden=!x;s.replaceChildren();if(!x)return;
+  s.append(el('b',x.t),el('div',x.a));
+  if(x.q)s.append(btn(x.k==='livro'?'Marcar como lido':'Marcar como assistido',()=>salvar({...x,q:false})));
+  else for(let n=1;n<=5;n++)s.append(btn(n<=x.n?'★':'☆',()=>salvar({...x,n:x.n===n?0:n})));
+  let certo=false;const del=btn('Excluir',()=>{if(certo)return excluir(x);certo=true;del.textContent='Confirmar exclusão'});
+  s.append(btn(x.f?'♥ Favorito':'♡ Favoritar',()=>salvar({...x,f:!x.f})),del,btn('Fechar',()=>{aberto=null;render()}))}
+async function json(u){const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()}
+async function procurar(k,q){
+  const e=encodeURIComponent(q);
+  if(k==='livro'){
+    try{const g=await json(`https://www.googleapis.com/books/v1/volumes?q=${e}&maxResults=8`);
+      if(g.items)return g.items.map(({volumeInfo:v})=>({t:v.title,a:(v.authors||[]).join(', '),c:(v.imageLinks?.thumbnail||'').replace('http:','https:')}))}catch(err){}
+    const o=await json(`https://openlibrary.org/search.json?q=${e}&limit=8`);
+    return o.docs.map(d=>({t:d.title,a:(d.author_name||[]).join(', '),c:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`:''}))}
+  if(!cfg.tmdb)throw Error('falta a chave do TMDB em Configurar');
+  const r=await json(`https://api.themoviedb.org/3/search/${k==='serie'?'tv':'movie'}?language=pt-BR&query=${e}&api_key=${encodeURIComponent(cfg.tmdb)}`);
+  return r.results.slice(0,8).map(m=>({t:m.name||m.title,a:(m.first_air_date||m.release_date||'').slice(0,4),c:m.poster_path?'https://image.tmdb.org/t/p/w500'+m.poster_path:''}))}
+$('busca').onsubmit=async ev=>{ev.preventDefault();const k=$('tipo').value,q=$('q').value.trim();say('Buscando…');
+  try{const r=await procurar(k,q);
+    const add=(x,quero)=>{$('res').replaceChildren();filtro=aba({k,q:quero});salvar({...x,k,q:quero,n:0,f:false,d:Date.now(),id:crypto.randomUUID()})};
+    $('res').replaceChildren(...r.map(x=>{const d=el('div');d.append(capa(x,()=>add(x,false)),el('div',x.t+(x.a?' ('+x.a+')':'')),btn(k==='livro'?'Já li':'Já assisti',()=>add(x,false)),btn('Quero',()=>add(x,true)));return d}));
+    say(r.length?'':'Nada encontrado.')}catch(err){say('Falha na busca: '+err.message)}};
+function tela(n){for(const i of['cfg','login','app'])$(i).hidden=i!==n;if(n!=='app')$('sh').hidden=true}
+function mostrarCfg(){$('url').value=cfg.url||'';$('key').value=cfg.key||'';$('tmdb').value=cfg.tmdb||'';tela('cfg')}
+async function iniciar(){
+  if(!cfg.url)return mostrarCfg();
+  try{sb=supabase.createClient(cfg.url,cfg.key);
+    const {data}=await sb.auth.getSession();
+    if(!data.session)return tela('login');
+    tela('app');await carregar()}catch(e){say('Confira a configuração: '+e.message);mostrarCfg()}}
+$('cfg').onsubmit=e=>{e.preventDefault();cfg={url:$('url').value.trim(),key:$('key').value.trim(),tmdb:$('tmdb').value.trim()};localStorage.setItem('cfg',JSON.stringify(cfg));say('');iniciar()};
+$('login').onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('pw').value});if(error)return say('Não entrou: '+error.message);say('');iniciar()};
+$('rec').onclick=mostrarCfg;
+$('sair').onclick=async()=>{await sb.auth.signOut();itens=[];tela('login')};
+$('bk').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(itens)],{type:'application/json'}));a.download='estante-backup.json';a.click()};
+iniciar();
+</script></body></html>
